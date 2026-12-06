@@ -46,6 +46,15 @@ bar** with four destinations; settings is reached from a header icon, not a tab.
   date, so correcting an old session shows the session before it, not a later one. When the
   session's date isn't today, the header overline shows the full date instead of the rotation
   position.
+  - **Per-session alternative swap.** A slot with alternatives shows a chevron after the exercise
+    name; tapping it (chevron rotates down) opens a dropdown of the planned exercise plus its
+    alternatives. Picking one swaps the slot **for this session only** — the plan is never
+    changed. Sets are saved under the chosen exercise's id, so analysis shows that day's data
+    point on the alternative, not the primary. A swapped card reads "statt {primary}"; its
+    placeholders come from that exercise's own latest session (any workout). Typed weights are
+    kept per slot+exercise, so switching back and forth loses nothing; only the selected
+    exercise's sets are saved. Reopening a saved session restores the swap
+    (`loggedExerciseId`, `src/features/training/slotExercise.ts`).
   - `/log/:sessionId` — the active/editable session (also used to open a past session to
     correct it), independent of the selected day.
 - `/progress` — **Progress.** Analysis hub with nested-route sub-views. The tab strip is an

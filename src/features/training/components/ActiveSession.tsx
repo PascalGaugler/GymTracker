@@ -8,14 +8,20 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Overline } from "@/components/ui/overline"
 import { sessionRepository } from "@/data/repositories"
-import type { Exercise, LoggedSet, Workout, WorkoutSession } from "@/data/schema"
+import type { Exercise, LoggedSet, Workout, WorkoutExercise, WorkoutSession } from "@/data/schema"
 import { stampOnDay } from "@/features/day/day"
 import { useSelectedDay } from "@/features/day/useSelectedDay"
 import { formatDayLong } from "@/lib/format"
 
 import { useExerciseCatalog } from "../hooks/useExerciseCatalog"
-import { useLastSession, useSession, useWorkout } from "../hooks/useSessionLog"
+import {
+  useLastSession,
+  useLastSetsForExercises,
+  useSession,
+  useWorkout,
+} from "../hooks/useSessionLog"
 import { useWorkoutRotation } from "../hooks/useWorkoutRotation"
+import { loggedExerciseId } from "../slotExercise"
 import { ExerciseLogCard } from "./ExerciseLogCard"
 
 interface LocationState {
@@ -74,17 +80,32 @@ interface SessionFormProps {
   returnTo: string | undefined
 }
 
+// Entered weights are keyed per slot AND exercise, so swapping to an alternative and back
+// keeps what was typed for each; only the selected exercise's sets are saved.
+function valueKey(slotId: string, exerciseId: string): string {
+  return `${slotId}:${exerciseId}`
+}
+
+function buildInitialSelection(
+  workout: Workout,
+  session: WorkoutSession | null,
+): Record<string, string> {
+  return Object.fromEntries(workout.exercises.map((s) => [s.id, loggedExerciseId(s, session)]))
+}
+
 function buildInitialValues(
   workout: Workout,
   session: WorkoutSession | null,
+  selection: Record<string, string>,
 ): Record<string, string[]> {
   const values: Record<string, string[]> = {}
   for (const slot of workout.exercises) {
+    const exerciseId = selection[slot.id] ?? slot.exerciseId
     const arr = Array.from({ length: slot.targetSets }, () => "")
     if (session) {
       for (const set of session.sets) {
         if (
-          set.exerciseId === slot.exerciseId &&
+          set.exerciseId === exerciseId &&
           set.setNumber >= 1 &&
           set.setNumber <= slot.targetSets
         ) {
@@ -92,7 +113,7 @@ function buildInitialValues(
         }
       }
     }
-    values[slot.id] = arr
+    values[valueKey(slot.id, exerciseId)] = arr
   }
   return values
 }
@@ -123,7 +144,9 @@ function SessionForm({
   // editing an old session shows the session before it, not a later one.
   const lastSession = useLastSession(workoutId, date)
 
-  const [values, setValues] = useState(() => buildInitialValues(workout, session))
+  // slot id → the exercise logged for it in THIS session (primary or an alternative).
+  const [selection, setSelection] = useState(() => buildInitialSelection(workout, session))
+  const [values, setValues] = useState(() => buildInitialValues(workout, session, selection))
   const [saving, setSaving] = useState(false)
 
   const lastByKey = useMemo(() => {
@@ -134,18 +157,29 @@ function SessionForm({
     return map
   }, [lastSession, sessionId])
 
+  const selectedOf = (slot: WorkoutExercise) => selection[slot.id] ?? slot.exerciseId
+  const valuesOf = (slot: WorkoutExercise) => values[valueKey(slot.id, selectedOf(slot))] ?? []
+
+  // An alternative's placeholders come from its own latest session — the workout's last
+  // session usually logged the primary instead.
+  const swappedIds = workout.exercises
+    .map(selectedOf)
+    .filter((id, i) => id !== workout.exercises[i]?.exerciseId)
+  const lastAlternativeSets = useLastSetsForExercises(swappedIds, date)
+
   const totalSets = workout.exercises.reduce((sum, e) => sum + e.targetSets, 0)
   const doneSets = workout.exercises.reduce(
-    (sum, e) => sum + (values[e.id]?.filter((v) => v !== "").length ?? 0),
+    (sum, e) => sum + valuesOf(e).filter((v) => v !== "").length,
     0,
   )
   const pct = totalSets > 0 ? Math.round((doneSets / totalSets) * 100) : 0
 
-  function onSetChange(slotId: string, setIndex: number, value: string) {
+  function onSetChange(slot: WorkoutExercise, setIndex: number, value: string) {
+    const key = valueKey(slot.id, selectedOf(slot))
     setValues((prev) => {
-      const arr = [...(prev[slotId] ?? [])]
+      const arr = [...(prev[key] ?? Array.from({ length: slot.targetSets }, () => ""))]
       arr[setIndex] = value
-      return { ...prev, [slotId]: arr }
+      return { ...prev, [key]: arr }
     })
   }
 
@@ -154,12 +188,12 @@ function SessionForm({
     try {
       const sets: LoggedSet[] = []
       for (const slot of workout.exercises) {
-        ;(values[slot.id] ?? []).forEach((raw, i) => {
+        valuesOf(slot).forEach((raw, i) => {
           const weight = parseFloat(raw)
           if (raw !== "" && !Number.isNaN(weight)) {
             sets.push({
               id: crypto.randomUUID(),
-              exerciseId: slot.exerciseId,
+              exerciseId: selectedOf(slot),
               setNumber: i + 1,
               weight,
             })
@@ -221,10 +255,18 @@ function SessionForm({
 
       <div className="flex flex-col gap-3">
         {workout.exercises.map((slot) => {
-          const exercise = catalog.get(slot.exerciseId)
-          const lasts = Array.from({ length: slot.targetSets }, (_, i) =>
-            lastByKey.get(`${slot.exerciseId}#${i + 1}`),
-          )
+          const selectedId = selectedOf(slot)
+          const swapped = selectedId !== slot.exerciseId
+          const exercise = catalog.get(selectedId)
+          const lasts = Array.from({ length: slot.targetSets }, (_, i) => {
+            const key = `${selectedId}#${i + 1}`
+            return swapped ? lastAlternativeSets?.get(key) : lastByKey.get(key)
+          })
+          // Alternatives deleted from the catalog are skipped.
+          const options = [slot.exerciseId, ...slot.alternativeIds]
+            .map((id) => catalog.get(id))
+            .filter((e): e is Exercise => e != null)
+            .map((e) => ({ id: e.id, name: e.name }))
           return (
             <ExerciseLogCard
               key={slot.id}
@@ -232,9 +274,13 @@ function SessionForm({
               unit={exercise?.unit ?? "kg"}
               targetSets={slot.targetSets}
               repRange={slot.repRange}
-              values={values[slot.id] ?? []}
+              values={valuesOf(slot)}
               lasts={lasts}
-              onSetChange={(i, v) => onSetChange(slot.id, i, v)}
+              onSetChange={(i, v) => onSetChange(slot, i, v)}
+              options={options}
+              selectedId={selectedId}
+              primaryName={swapped ? (catalog.get(slot.exerciseId)?.name ?? "?") : undefined}
+              onSelect={(id) => setSelection((prev) => ({ ...prev, [slot.id]: id }))}
             />
           )
         })}
