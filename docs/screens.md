@@ -63,7 +63,8 @@ bar** with four destinations; settings is reached from a header icon, not a tab.
   pill + plain-language takeaway):
   - `/progress/recomposition` — the hero indexed strength-vs-bodyweight chart (default).
   - `/progress/strength` — per-workout exercise lines (workout selector, toggleable,
-    swap-aware).
+    swap-aware). Defaults to the workout of the most recently logged session (the one just
+    trained), not the rotation's next workout.
   - `/progress/exercise/:exerciseId` — single-exercise drilldown with the min–max band and stat tiles; entered from "Kraft", which stays highlighted.
   - `/progress/body` — smoothed bodyweight trend + rate, and the measurements chart
     (waist-down vs. muscle-holding), with insight boxes and measurement tiles.

@@ -6,6 +6,8 @@ import type { Workout } from "@/data/schema"
 export interface WorkoutRotation {
   workouts: Workout[]
   nextWorkoutId: string | undefined
+  /** Workout of the most recent session (before `before`, if given). */
+  lastWorkoutId: string | undefined
 }
 
 // No last workout (or one outside the sequence) suggests the first.
@@ -24,15 +26,21 @@ export function resolveNextWorkoutId(
 export function useWorkoutRotation(before?: Date): WorkoutRotation | undefined {
   return useLiveQuery(async () => {
     const plan = await planRepository.getActive()
-    if (!plan) return { workouts: [], nextWorkoutId: undefined }
+    if (!plan) return { workouts: [], nextWorkoutId: undefined, lastWorkoutId: undefined }
 
     const workouts = await workoutRepository.getByPlan(plan.id)
-    if (workouts.length === 0) return { workouts, nextWorkoutId: undefined }
+    if (workouts.length === 0) {
+      return { workouts, nextWorkoutId: undefined, lastWorkoutId: undefined }
+    }
 
     const last = before
       ? await sessionRepository.getLastBefore(before)
       : (await sessionRepository.getRecent(1))[0]
 
-    return { workouts, nextWorkoutId: resolveNextWorkoutId(workouts, last?.workoutId) }
+    return {
+      workouts,
+      nextWorkoutId: resolveNextWorkoutId(workouts, last?.workoutId),
+      lastWorkoutId: last?.workoutId,
+    }
   }, [before?.getTime()])
 }
