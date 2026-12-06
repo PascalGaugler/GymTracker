@@ -4,7 +4,9 @@ import type { Workout, WorkoutSession } from "@/data/schema"
 
 import { sessionTally } from "./sessionTally"
 
-function makeWorkout(slots: { exerciseId: string; targetSets: number }[]): Workout {
+function makeWorkout(
+  slots: { exerciseId: string; targetSets: number; alternativeIds?: string[] }[],
+): Workout {
   return {
     id: "w",
     planId: "p",
@@ -15,7 +17,7 @@ function makeWorkout(slots: { exerciseId: string; targetSets: number }[]): Worko
       exerciseId: s.exerciseId,
       targetSets: s.targetSets,
       order: i,
-      alternativeIds: [],
+      alternativeIds: s.alternativeIds ?? [],
     })),
   }
 }
@@ -85,6 +87,17 @@ describe("sessionTally", () => {
       { exerciseId: "bench", setNumber: 1 },
     ])
     expect(sessionTally(session, workout).done).toBe(1)
+  })
+
+  it("counts a slot swapped to an alternative by the alternative's sets", () => {
+    const workout = makeWorkout([
+      { exerciseId: "row", targetSets: 3, alternativeIds: ["cable-row"] },
+    ])
+    const session = makeSession([
+      { exerciseId: "cable-row", setNumber: 1 },
+      { exerciseId: "cable-row", setNumber: 2 },
+    ])
+    expect(sessionTally(session, workout)).toEqual({ done: 2, total: 3 })
   })
 
   it("returns 0/0 for a workout with no slots", () => {
