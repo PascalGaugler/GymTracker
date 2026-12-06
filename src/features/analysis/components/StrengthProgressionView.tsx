@@ -135,7 +135,7 @@ export function StrengthProgressionView() {
 
   if (rotation === undefined) return null
 
-  const { workouts, nextWorkoutId } = rotation
+  const { workouts, lastWorkoutId } = rotation
   if (workouts.length === 0) {
     return (
       <EmptyState
@@ -145,9 +145,10 @@ export function StrengthProgressionView() {
     )
   }
 
+  // Default to the workout trained most recently (e.g. the one just logged), not the next one.
   const selected =
     workouts.find((w) => w.id === selectedId) ??
-    workouts.find((w) => w.id === nextWorkoutId) ??
+    workouts.find((w) => w.id === lastWorkoutId) ??
     workouts[0]
 
   return (
